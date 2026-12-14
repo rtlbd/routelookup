@@ -22,8 +22,8 @@ func TestDefaults(t *testing.T) {
 	if c.Server.Host != "127.0.0.1" || c.Server.Port != 8080 {
 		t.Errorf("default bind %s:%d", c.Server.Host, c.Server.Port)
 	}
-	if !c.Providers.IPAPI.Enabled || !c.Providers.IPAPIIS.Enabled || c.Providers.IPInfo.Enabled {
-		t.Error("unexpected provider defaults")
+	if !c.Providers.IPAPI.Enabled || len(c.Providers.Order) != 1 || c.Providers.Order[0] != "ipapi" || c.Providers.IPAPI.RateLimit != "45/1m" {
+		t.Errorf("unexpected provider defaults: %+v", c.Providers)
 	}
 	if c.PrivateAccess() {
 		t.Error("no keys: should be public on loopback")
@@ -39,8 +39,7 @@ func TestEnvOverrides(t *testing.T) {
 		"ROUTELOOKUP_PORT":    "9090",
 		"ROUTELOOKUP_API_KEY": "aaaaaaaaaaaaaaaa1, bbbbbbbbbbbbbbbb2",
 		"IPAPI_ENABLED":       "false",
-		"IPINFO_ENABLED":      "true",
-		"IPINFO_TOKEN":        "tok-123",
+		"IPAPI_KEY":           "pro-123",
 		"IPAPI_TIMEOUT":       "2s",
 		"LOOKUP_TIMEOUT":      "7s",
 		"CACHE_ENABLED":       "false",
@@ -56,7 +55,7 @@ func TestEnvOverrides(t *testing.T) {
 	if c.Server.Host != "0.0.0.0" || c.Server.Port != 9090 || len(c.Server.APIKeys) != 2 {
 		t.Errorf("server: %+v", c.Server)
 	}
-	if c.Providers.IPAPI.Enabled || !c.Providers.IPInfo.Enabled || c.Providers.IPInfo.APIKey.Value() != "tok-123" {
+	if c.Providers.IPAPI.Enabled || c.Providers.IPAPI.APIKey.Value() != "pro-123" {
 		t.Error("provider env not applied")
 	}
 	if c.Providers.IPAPI.Timeout.D() != 2*time.Second || c.Lookup.Timeout.D() != 7*time.Second {
@@ -85,6 +84,7 @@ func TestInvalidEnv(t *testing.T) {
 		"IPAPI_RATE_LIMIT":   "45 per minute",
 		"DNS_SERVERS":        "dns.google",
 		"ROUTELOOKUP_ACCESS": "private",
+		"PROVIDER_ORDER":     "ipapi,ipinfo",
 	} {
 		if _, err := LoadWithEnv("", envMap(map[string]string{k: v})); err == nil {
 			t.Errorf("%s=%q should fail", k, v)
@@ -122,8 +122,8 @@ lookup:
   timeout: 3s
   http: false
 providers:
-  order: [ipinfo, ipapiis]
-  ipinfo:
+  order: [ipapi]
+  ipapi:
     enabled: true
     api_key: from-file
 `), 0o600); err != nil {
@@ -136,7 +136,7 @@ providers:
 	if c.Server.Port != 7000 {
 		t.Error("env must override file")
 	}
-	if c.Lookup.Timeout.D() != 3*time.Second || c.Lookup.HTTP || c.Providers.Order[0] != "ipinfo" || c.Providers.IPInfo.APIKey.Value() != "from-file" {
+	if c.Lookup.Timeout.D() != 3*time.Second || c.Lookup.HTTP || c.Providers.Order[0] != "ipapi" || c.Providers.IPAPI.APIKey.Value() != "from-file" {
 		t.Errorf("file values not applied: %+v", c.Providers)
 	}
 
@@ -172,12 +172,12 @@ func TestSecretRedaction(t *testing.T) {
 		}
 	}
 	c := Default()
-	c.Providers.IPAPIIS.APIKey = s
+	c.Providers.IPAPI.APIKey = s
 	b, _ := json.Marshal(c)
 	if strings.Contains(string(b), "super-secret") {
 		t.Error("secret leaked in JSON")
 	}
-	if fmt.Sprintf("%+v", c.Providers.IPAPIIS) == "" || strings.Contains(fmt.Sprintf("%+v", c.Providers.IPAPIIS), "super-secret") {
+	if fmt.Sprintf("%+v", c.Providers.IPAPI) == "" || strings.Contains(fmt.Sprintf("%+v", c.Providers.IPAPI), "super-secret") {
 		t.Error("secret leaked in struct formatting")
 	}
 }

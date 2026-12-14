@@ -127,8 +127,6 @@ type Config struct {
 		CommercialUse bool     `yaml:"commercial_use"`
 		MaxRetries    int      `yaml:"max_retries"`
 		IPAPI         Provider `yaml:"ipapi"`
-		IPAPIIS       Provider `yaml:"ipapiis"`
-		IPInfo        Provider `yaml:"ipinfo"`
 	} `yaml:"providers"`
 
 	Cache struct {
@@ -173,11 +171,9 @@ func Default() *Config {
 	c.HTTP.MaxRedirects = 5
 
 	c.Providers.Strategy = "merge"
-	c.Providers.Order = []string{"ipapiis", "ipapi", "ipinfo"}
+	c.Providers.Order = []string{"ipapi"}
 	c.Providers.MaxRetries = 2
 	c.Providers.IPAPI = Provider{Enabled: true, Timeout: Duration(5 * time.Second), RateLimit: "45/1m"}
-	c.Providers.IPAPIIS = Provider{Enabled: true, Timeout: Duration(5 * time.Second), RateLimit: "1000/24h"}
-	c.Providers.IPInfo = Provider{Enabled: false, Timeout: Duration(5 * time.Second)}
 
 	c.Cache.Enabled = true
 	c.Cache.TTL = Duration(10 * time.Minute)
@@ -342,10 +338,6 @@ func applyEnv(c *Config, env LookupEnvFunc) error {
 	a.boolean("ROUTELOOKUP_COMMERCIAL_USE", &c.Providers.CommercialUse)
 	a.integer("PROVIDER_MAX_RETRIES", &c.Providers.MaxRetries)
 	a.provider("IPAPI", &c.Providers.IPAPI)
-	a.provider("IPAPIIS", &c.Providers.IPAPIIS)
-	a.provider("IPINFO", &c.Providers.IPInfo)
-	// IPinfo calls its credential a token.
-	a.secret("IPINFO_TOKEN", &c.Providers.IPInfo.APIKey)
 
 	a.boolean("CACHE_ENABLED", &c.Cache.Enabled)
 	a.duration("CACHE_TTL", &c.Cache.TTL)
@@ -412,7 +404,7 @@ func (c *Config) Validate() error {
 	}
 	for _, n := range c.Providers.Order {
 		switch n {
-		case "ipapi", "ipapiis", "ipinfo":
+		case "ipapi":
 		default:
 			errs = append(errs, fmt.Errorf("providers.order: unknown provider %q", n))
 		}
@@ -420,7 +412,7 @@ func (c *Config) Validate() error {
 	if c.Providers.MaxRetries < 0 || c.Providers.MaxRetries > 5 {
 		errs = append(errs, errors.New("providers.max_retries must be between 0 and 5"))
 	}
-	for name, p := range map[string]Provider{"ipapi": c.Providers.IPAPI, "ipapiis": c.Providers.IPAPIIS, "ipinfo": c.Providers.IPInfo} {
+	for name, p := range map[string]Provider{"ipapi": c.Providers.IPAPI} {
 		if _, _, err := ParseRate(p.RateLimit); err != nil {
 			errs = append(errs, fmt.Errorf("providers.%s.rate_limit: %w", name, err))
 		}

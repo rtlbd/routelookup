@@ -29,13 +29,14 @@ func TestIPLookup(t *testing.T) {
 	if len(d.Geo) != 1 || *d.Geo[0].City != "Norwell" || *d.Geo[0].CountryCode != "US" {
 		t.Errorf("geo %+v", d.Geo)
 	}
-	if len(d.ASN) != 1 || *d.ASN[0].ASN != 15133 || *d.ASN[0].Network != "93.184.216.0/24" {
-		t.Errorf("asn %+v", d.ASN)
+	if len(d.ASN) != 1 || *d.ASN[0].ASN != 15133 || *d.ASN[0].Name != "Edgecast Inc." || d.ASN[0].Network != nil {
+		t.Errorf("asn %+v (ip-api has no network range; it must stay null)", d.ASN)
 	}
-	if len(d.ISP) != 1 || *d.ISP[0].ISP != "Edgecast Inc." || *d.ISP[0].Organization != "Edgecast" {
+	if len(d.ISP) != 1 || *d.ISP[0].ISP != "Edgecast Inc." || *d.ISP[0].Organization != "Example Org" {
 		t.Errorf("isp %+v", d.ISP[0])
 	}
-	if len(d.Security) != 1 || !*d.Security[0].Hosting || *d.Security[0].VPN {
+	// ip-api reports hosting/proxy/mobile but not VPN or Tor: those stay null.
+	if len(d.Security) != 1 || !*d.Security[0].Hosting || *d.Security[0].Proxy || d.Security[0].VPN != nil || d.Security[0].Tor != nil {
 		t.Errorf("security %+v", d.Security)
 	}
 	if len(d.ReverseDNS) != 1 || d.ReverseDNS[0].Names[0] != "example.com" {
@@ -44,37 +45,49 @@ func TestIPLookup(t *testing.T) {
 	if d.DNS != nil || d.SSL != nil || d.HTTP != nil {
 		t.Error("dns/ssl/http do not apply to IP input")
 	}
-	if len(res.Meta.Providers) != 2 || res.Meta.Providers[0].Name != "ipapiis" || res.Meta.Providers[0].Status != "ok" {
+	if len(res.Meta.Providers) != 1 || res.Meta.Providers[0].Name != "ipapi" || res.Meta.Providers[0].Status != "ok" {
 		t.Errorf("providers %+v", res.Meta.Providers)
 	}
-	// ipapiis supplies every geo field, so ipapi adds nothing to attribute;
-	// ipapi does contribute the ISP name.
-	if strings.Join(d.Geo[0].Sources, ",") != "ipapiis" || strings.Join(d.ISP[0].Sources, ",") != "ipapiis,ipapi" {
+	if strings.Join(d.Geo[0].Sources, ",") != "ipapi" || strings.Join(d.ISP[0].Sources, ",") != "ipapi" {
 		t.Errorf("sources %v", d.Geo[0].Sources)
 	}
 
 	// Second lookup is served from cache without new provider calls.
-	before := env.Providers.IPAPIISCall.Load() + env.Providers.IPAPICalls.Load()
+	before := env.Providers.IPAPICalls.Load()
 	res2, _ := eng.Lookup(context.Background(), "93.184.216.34", nil)
-	if !res2.Meta.Cached || env.Providers.IPAPIISCall.Load()+env.Providers.IPAPICalls.Load() != before {
+	if !res2.Meta.Cached || env.Providers.IPAPICalls.Load() != before {
 		t.Errorf("cache miss: cached=%v", res2.Meta.Cached)
 	}
 }
 
-func TestProviderFallback(t *testing.T) {
-	env := testutil.NewEnv(t, func(c *config.Config) { c.Providers.Strategy = "fallback" })
-	env.Providers.FailIPAPIIS.Store(true)
-	eng := env.Engine(t, false)
-	res, err := eng.Lookup(context.Background(), "93.184.216.34", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := res.Meta.Providers
-	if st[0].Name != "ipapiis" || st[0].Status != "error" || st[1].Name != "ipapi" || st[1].Status != "ok" {
-		t.Fatalf("statuses %+v", st)
-	}
-	if strings.Join(res.Data.Geo[0].Sources, ",") != "ipapi" || res.Data.Security[0].VPN != nil {
-		t.Errorf("fallback data should come only from ipapi (no VPN signal): %+v", res.Data.Security[0])
+// A failing or rate-limited provider is reported, the lookup still succeeds,
+// and nothing is invented in its place.
+func TestProviderFailureReported(t *testing.T) {
+	for name, set := range map[string]func(*testutil.MockProviders){
+		"error":        func(m *testutil.MockProviders) { m.FailIPAPI.Store(true) },
+		"rate_limited": func(m *testutil.MockProviders) { m.LimitIPAPI.Store(true) },
+	} {
+		env := testutil.NewEnv(t, nil)
+		set(env.Providers)
+		eng := env.Engine(t, false)
+		res, err := eng.Lookup(context.Background(), "93.184.216.34", nil)
+		if err != nil || !res.Success {
+			t.Fatalf("%s: %v", name, err)
+		}
+		st := res.Meta.Providers
+		if len(st) != 1 || st[0].Name != "ipapi" || st[0].Status != name {
+			t.Errorf("%s: statuses %+v", name, st)
+		}
+		if len(res.Data.Geo) != 1 || res.Data.Geo[0].City != nil || len(res.Data.Geo[0].Sources) != 0 {
+			t.Errorf("%s: geo must be all-null with no sources: %+v", name, res.Data.Geo)
+		}
+		if name == "rate_limited" {
+			calls := env.Providers.IPAPICalls.Load()
+			res, _ = eng.Lookup(context.Background(), "1.1.1.1", nil)
+			if env.Providers.IPAPICalls.Load() != calls || res.Meta.Providers[0].Status != "rate_limited" {
+				t.Error("after a 429 the provider must not be called again until Retry-After passes")
+			}
+		}
 	}
 }
 
@@ -88,7 +101,7 @@ func TestPrivateIPNotSentToProviders(t *testing.T) {
 	if res.Data.IPAddresses[0].Public || res.Data.IPAddresses[0].Scope != "private address" {
 		t.Errorf("ip %+v", res.Data.IPAddresses[0])
 	}
-	if len(res.Meta.Providers) != 0 || env.Providers.IPAPICalls.Load()+env.Providers.IPAPIISCall.Load() != 0 {
+	if len(res.Meta.Providers) != 0 || env.Providers.IPAPICalls.Load() != 0 {
 		t.Error("private addresses must not be sent to providers")
 	}
 	if len(res.Data.Geo) != 0 || len(res.Meta.Warnings) == 0 {
@@ -121,7 +134,7 @@ func TestHostnameLookup(t *testing.T) {
 	if len(d.Geo) != 2 || len(d.ASN) != 2 || len(d.ReverseDNS) != 2 {
 		t.Errorf("per-IP data: geo=%d asn=%d rdns=%d", len(d.Geo), len(d.ASN), len(d.ReverseDNS))
 	}
-	if len(res.Meta.Providers) != 4 {
+	if len(res.Meta.Providers) != 2 {
 		t.Errorf("provider statuses %d", len(res.Meta.Providers))
 	}
 }

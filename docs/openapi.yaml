@@ -532,7 +532,7 @@ components:
     ProviderStatus:
       type: object
       properties:
-        name: {type: string, enum: [ipapi, ipapiis, ipinfo]}
+        name: {type: string, enum: [ipapi]}
         ip: {type: string}
         status: {type: string, enum: [ok, no_data, error, rate_limited, skipped]}
         error: {type: string}

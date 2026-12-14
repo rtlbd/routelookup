@@ -5,7 +5,7 @@
 #        or:  ROUTELOOKUP_CONFIG=/path/to/config.yaml
 #
 # Never commit real API keys. Prefer environment variables for secrets:
-#   ROUTELOOKUP_API_KEY, IPAPI_KEY, IPAPIIS_KEY, IPINFO_TOKEN
+#   ROUTELOOKUP_API_KEY, IPAPI_KEY
 
 server:
   host: 127.0.0.1          # ROUTELOOKUP_HOST. Non-loopback requires an API key or allow_public.
@@ -46,24 +46,14 @@ http:
 
 providers:
   strategy: merge          # PROVIDER_STRATEGY: merge | fallback
-  order: [ipapiis, ipapi, ipinfo]   # PROVIDER_ORDER
-  commercial_use: false    # ROUTELOOKUP_COMMERCIAL_USE: disables ip-api free tier
+  order: [ipapi]           # PROVIDER_ORDER
+  commercial_use: false    # ROUTELOOKUP_COMMERCIAL_USE: disables ip-api free tier (needs IPAPI_KEY)
   max_retries: 2           # PROVIDER_MAX_RETRIES (transient errors only; 429 is never retried)
   ipapi:                   # ip-api.com — free tier is NON-COMMERCIAL ONLY, HTTP only, 45 req/min
     enabled: true          # IPAPI_ENABLED
     api_key: ""            # IPAPI_KEY (Pro key; switches to https://pro.ip-api.com)
     timeout: 5s            # IPAPI_TIMEOUT
     rate_limit: 45/1m      # IPAPI_RATE_LIMIT
-  ipapiis:                 # ipapi.is
-    enabled: true          # IPAPIIS_ENABLED
-    api_key: ""            # IPAPIIS_KEY
-    timeout: 5s            # IPAPIIS_TIMEOUT
-    rate_limit: 1000/24h   # IPAPIIS_RATE_LIMIT
-  ipinfo:                  # IPinfo Lite (requires a free token)
-    enabled: false         # IPINFO_ENABLED
-    api_key: ""            # IPINFO_TOKEN
-    timeout: 5s            # IPINFO_TIMEOUT
-    rate_limit: ""         # IPINFO_RATE_LIMIT
 
 cache:
   enabled: true            # CACHE_ENABLED

@@ -39,13 +39,14 @@ var Zone = []string{
 	"34.216.184.93.in-addr.arpa. 300 IN PTR example.com.",
 }
 
-// MockProviders serves ip-api.com and ipapi.is compatible responses.
+// MockProviders serves ip-api.com compatible responses.
 type MockProviders struct {
-	Server      *httptest.Server
-	IPAPICalls  atomic.Int32
-	IPAPIISCall atomic.Int32
-	// FailIPAPIIS makes the ipapi.is endpoint return HTTP 500.
-	FailIPAPIIS atomic.Bool
+	Server     *httptest.Server
+	IPAPICalls atomic.Int32
+	// FailIPAPI makes the endpoint return HTTP 500.
+	FailIPAPI atomic.Bool
+	// LimitIPAPI makes the endpoint return HTTP 429 with Retry-After.
+	LimitIPAPI atomic.Bool
 }
 
 // NewMockProviders starts the mock provider server.
@@ -54,20 +55,17 @@ func NewMockProviders(t testing.TB) *MockProviders {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ipapi/json/{ip}", func(w http.ResponseWriter, r *http.Request) {
 		m.IPAPICalls.Add(1)
-		ip := r.PathValue("ip")
-		fmt.Fprintf(w, `{"status":"success","country":"United States","countryCode":"US","regionName":"Massachusetts","city":"Norwell","zip":"02061","lat":42.15,"lon":-70.82,"timezone":"America/New_York","isp":"Edgecast Inc.","org":"Example Org","as":"AS15133 Edgecast Inc.","asname":"EDGECAST","mobile":false,"proxy":false,"hosting":true,"query":%q}`, ip)
-	})
-	mux.HandleFunc("/ipapiis/", func(w http.ResponseWriter, r *http.Request) {
-		m.IPAPIISCall.Add(1)
-		if m.FailIPAPIIS.Load() {
+		switch {
+		case m.FailIPAPI.Load():
 			w.WriteHeader(http.StatusInternalServerError)
 			return
+		case m.LimitIPAPI.Load():
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
 		}
-		ip := r.URL.Query().Get("q")
-		fmt.Fprintf(w, `{"ip":%q,"is_bogon":false,"is_mobile":false,"is_datacenter":true,"is_tor":false,"is_proxy":false,"is_vpn":false,
-			"company":{"name":"Edgecast","type":"hosting","network":"93.184.216.0 - 93.184.216.255"},
-			"asn":{"asn":15133,"route":"93.184.216.0/24","org":"Edgecast Inc."},
-			"location":{"country":"United States","country_code":"US","state":"Massachusetts","city":"Norwell","latitude":42.15,"longitude":-70.82,"zip":"02061","timezone":"America/New_York"}}`, ip)
+		ip := r.PathValue("ip")
+		fmt.Fprintf(w, `{"status":"success","country":"United States","countryCode":"US","regionName":"Massachusetts","city":"Norwell","zip":"02061","lat":42.15,"lon":-70.82,"timezone":"America/New_York","isp":"Edgecast Inc.","org":"Example Org","as":"AS15133 Edgecast Inc.","asname":"EDGECAST","mobile":false,"proxy":false,"hosting":true,"query":%q}`, ip)
 	})
 	m.Server = httptest.NewServer(mux)
 	t.Cleanup(m.Server.Close)
@@ -106,11 +104,8 @@ func NewEnv(t testing.TB, mutate func(*config.Config)) *Env {
 	c.DNS.Timeout = config.Duration(2 * time.Second)
 	c.Lookup.Timeout = config.Duration(10 * time.Second)
 	c.Providers.MaxRetries = 0
-	c.Providers.Order = []string{"ipapiis", "ipapi"}
 	c.Providers.IPAPI.BaseURL = e.Providers.Server.URL + "/ipapi"
-	c.Providers.IPAPIIS.BaseURL = e.Providers.Server.URL + "/ipapiis"
 	c.Providers.IPAPI.RateLimit = ""
-	c.Providers.IPAPIIS.RateLimit = ""
 	c.Log.Level = "error"
 	if mutate != nil {
 		mutate(c)

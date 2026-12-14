@@ -8,7 +8,7 @@ LDFLAGS := -s -w \
 	-X $(PKG)/internal/version.Commit=$(COMMIT) \
 	-X $(PKG)/internal/version.Date=$(DATE)
 
-.PHONY: all build test race vet fmt lint check run serve docker docker-run compose clean
+.PHONY: all build test race vet fmt lint check smoke-live run serve docker docker-run compose clean
 
 all: check build
 
@@ -29,6 +29,9 @@ fmt:
 
 lint:
 	go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+
+smoke-live: build
+	scripts/smoke-live.sh ./bin/$(BINARY)
 
 check: vet test race
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)

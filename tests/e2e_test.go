@@ -47,9 +47,7 @@ func mockEnv(t *testing.T, extra ...string) []string {
 		"HOME=" + t.TempDir(),
 		"NO_COLOR=1",
 		"DNS_SERVERS=" + env.DNS.Addr,
-		"PROVIDER_ORDER=ipapiis,ipapi",
 		"IPAPI_BASE_URL=" + env.Providers.Server.URL + "/ipapi",
-		"IPAPIIS_BASE_URL=" + env.Providers.Server.URL + "/ipapiis",
 		"PROVIDER_MAX_RETRIES=0",
 		// SSL/HTTP would hit the real network; their SSRF behaviour is
 		// covered by package tests.
