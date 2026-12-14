@@ -71,9 +71,9 @@ IDNs are converted to punycode. URLs, ports, paths and IPv6 zone IDs are rejecte
 - hosting, proxy, VPN, Tor and mobile flags
 
 **Provider abstraction:**
-- Adapters for [ip-api.com](https://ip-api.com), [ipapi.is](https://ipapi.is) and [IPinfo Lite](https://ipinfo.io/lite).
-- Each adapter has its own timeout, retry with exponential backoff and jitter, `Retry-After` and quota-header handling, and a local request budget.
-- Strategy is either **merge** or **fallback**, and every section records which providers it came from.
+- Ships with one provider, [ip-api.com](https://ip-api.com).
+- The provider has its own timeout, retry with exponential backoff and jitter, `Retry-After` and quota-header handling, and a local request budget.
+- The provider layer is pluggable: more adapters can be added and combined with a **merge** or **fallback** strategy, and every section records which providers it came from.
 
 **TLS inspection:**
 - Subject, issuer and SAN names.
@@ -240,11 +240,11 @@ CLI `--json` output and API responses are the same `Result` object. The example 
     "geo": [
       {"ip": "93.184.215.14", "country": "United States", "country_code": "US", "region": "Massachusetts",
        "city": "Norwell", "postal_code": "02061", "latitude": 42.15, "longitude": -70.82,
-       "timezone": "America/New_York", "sources": ["ipapiis"]}
+       "timezone": "America/New_York", "sources": ["ipapi"]}
     ],
-    "isp": [{"ip": "93.184.215.14", "isp": "Edgecast Inc.", "organization": "Edgecast", "sources": ["ipapiis", "ipapi"]}],
-    "asn": [{"ip": "93.184.215.14", "asn": 15133, "name": "Edgecast Inc.", "network": "93.184.215.0/24", "sources": ["ipapiis", "ipapi"]}],
-    "security": [{"ip": "93.184.215.14", "hosting": true, "proxy": false, "vpn": false, "tor": false, "mobile": false, "sources": ["ipapiis", "ipapi"]}],
+    "isp": [{"ip": "93.184.215.14", "isp": "Edgecast Inc.", "organization": "Edgecast Inc.", "sources": ["ipapi"]}],
+    "asn": [{"ip": "93.184.215.14", "asn": 15133, "name": "Edgecast Inc.", "network": null, "sources": ["ipapi"]}],
+    "security": [{"ip": "93.184.215.14", "hosting": true, "proxy": false, "vpn": null, "tor": null, "mobile": false, "sources": ["ipapi"]}],
     "dns": {
       "A": ["93.184.215.14"], "AAAA": ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"], "CNAME": ["example.com"],
       "MX": [], "NS": [], "TXT": [],
@@ -268,7 +268,6 @@ CLI `--json` output and API responses are the same `Result` object. The example 
   },
   "meta": {
     "providers": [
-      {"name": "ipapiis", "ip": "93.184.215.14", "status": "ok", "cached": false, "duration_ms": 112},
       {"name": "ipapi", "ip": "93.184.215.14", "status": "ok", "cached": false, "duration_ms": 98}
     ],
     "cached": false,
@@ -283,7 +282,7 @@ CLI `--json` output and API responses are the same `Result` object. The example 
 
 Notes:
 - Arrays are always present. A module that is disabled or does not apply is `null`. For example, `dns`, `ssl` and `http` are `null` for IP input.
-- `sources` lists the providers that *contributed values* to that section. In merge mode, earlier providers win per field, and a positive detection flag from any provider wins over a negative one.
+- `sources` lists the providers that *contributed values* to that section. With the default ip-api-only setup this is `["ipapi"]`, or `[]` when the provider failed or was rate limited.
 - `meta.providers[].status` is one of `ok`, `no_data`, `error`, `rate_limited` or `skipped`.
 - Non-public addresses (private, loopback, link-local, CGNAT, documentation, metadata, …) are listed with their `scope`. They are **not** sent to providers.
 - `meta.cached` is `true` when every cacheable component came from the cache.
@@ -307,12 +306,10 @@ Settings are applied in this order of precedence: built-in defaults, then a YAML
 | `DNS_ENABLED`, `GEO_ENABLED`, `ASN_ENABLED`, `RDNS_ENABLED`, `SSL_ENABLED`, `HTTP_ENABLED` | `true` | Default modules. |
 | `DNS_SERVERS` / `DNS_TIMEOUT` | resolv.conf / `3s` | Resolvers, for example `1.1.1.1,8.8.8.8:53`. |
 | `SSL_TIMEOUT` / `HTTP_TIMEOUT` / `HTTP_MAX_REDIRECTS` | `8s` / `10s` / `5` | Connection checks. |
-| `PROVIDER_STRATEGY` / `PROVIDER_ORDER` | `merge` / `ipapiis,ipapi,ipinfo` | Provider strategy and priority. |
+| `PROVIDER_STRATEGY` / `PROVIDER_ORDER` | `merge` / `ipapi` | Provider strategy and priority (only matters once you add more providers). |
 | `PROVIDER_MAX_RETRIES` | `2` | Retries for transient errors. `429` is never retried. |
 | `ROUTELOOKUP_COMMERCIAL_USE` | `false` | Declare commercial use. This disables the ip-api free tier. |
 | `IPAPI_ENABLED` / `IPAPI_KEY` / `IPAPI_TIMEOUT` / `IPAPI_RATE_LIMIT` | `true` / – / `5s` / `45/1m` | ip-api.com. |
-| `IPAPIIS_ENABLED` / `IPAPIIS_KEY` / `IPAPIIS_TIMEOUT` / `IPAPIIS_RATE_LIMIT` | `true` / – / `5s` / `1000/24h` | ipapi.is. |
-| `IPINFO_ENABLED` / `IPINFO_TOKEN` / `IPINFO_TIMEOUT` / `IPINFO_RATE_LIMIT` | `false` / – / `5s` / – | IPinfo Lite. |
 | `CACHE_ENABLED` / `CACHE_TTL` / `CACHE_NEGATIVE_TTL` / `CACHE_MAX_ENTRIES` | `true` / `10m` / `30s` / `10000` | Cache settings. |
 | `ROUTELOOKUP_LOG_LEVEL` / `ROUTELOOKUP_LOG_FORMAT` | `info` / `json` | Server logging. |
 
@@ -320,26 +317,31 @@ Never commit real keys. `.env`, `config.yaml` and `.env.*` are git-ignored. A te
 
 ## Providers, limits and licensing
 
-Native DNS, reverse DNS, TLS and HTTP inspection work without any external provider. Providers only supply geolocation, ISP/ASN data and detection flags.
+Native DNS, reverse DNS, TLS and HTTP inspection work without any external provider. The provider only supplies geolocation, ISP/ASN data and detection flags.
 
-| Provider | Data | Credential | Default local budget | Terms |
-|---|---|---|---|---|
-| **ip-api.com** | Geolocation, ISP/org, ASN, mobile, proxy\*, hosting | Optional Pro key (`IPAPI_KEY`) | `45/1m`, plus the `X-Rl`/`X-Ttl` headers are honoured | The free endpoint is **non-commercial only** and **HTTP only**. Commercial use needs [ip-api Pro](https://members.ip-api.com/). |
-| **ipapi.is** | Geolocation, ASN, company, network, datacenter/VPN/Tor/proxy/mobile flags | Optional (`IPAPIIS_KEY`) | `1000/24h` | Has a limited free tier. See [ipapi.is](https://ipapi.is/) for current terms and quotas. |
-| **IPinfo Lite** | Country and ASN only | Required (`IPINFO_TOKEN`) | none | Free with a token. See [IPinfo's terms](https://ipinfo.io/terms-of-service), including attribution. |
+RouteLookup ships with a single provider, **ip-api.com**:
 
-\* ip-api's `proxy` flag covers "proxy, VPN or Tor exit" without distinguishing them. RouteLookup therefore reports it as `proxy` and leaves `vpn` and `tor` `null` unless another provider reports them.
+| | |
+|---|---|
+| Data | Country, region, city, postal code, coordinates, timezone, ISP, organization, ASN and AS name, and `mobile`, `proxy`\* and `hosting` flags |
+| Credential | None for the free endpoint. Optional Pro key (`IPAPI_KEY`), which switches to `https://pro.ip-api.com`. |
+| Default local budget | `45/1m`. The `X-Rl` / `X-Ttl` quota headers are also honoured. |
+| Terms | The free endpoint is **non-commercial only** and **HTTP only**. Commercial use needs [ip-api Pro](https://members.ip-api.com/). |
+
+What ip-api does **not** provide, so these fields stay `null`:
+- The network range (`asn[].network`).
+- `vpn` and `tor` flags. \*ip-api's `proxy` flag covers "proxy, VPN or Tor exit" without distinguishing them, so RouteLookup reports it only as `proxy`.
 
 How RouteLookup respects provider limits:
 
-- **Commercial use.** If you use RouteLookup commercially, set `ROUTELOOKUP_COMMERCIAL_USE=true`. The ip-api adapter then refuses to start without a Pro key, so requests can never go to the free endpoint by mistake.
+- **Commercial use.** If you use RouteLookup commercially, set `ROUTELOOKUP_COMMERCIAL_USE=true` and `IPAPI_KEY`. Without a Pro key the ip-api adapter then refuses to start, so requests can never go to the free endpoint by mistake. Since it is the only provider, geo/ASN data is then simply unavailable (reported in `meta.warnings`); DNS, TLS and HTTP checks keep working.
 - **No silent bypassing.** Local budgets, provider `429`/`Retry-After` responses and ip-api's quota headers put the provider into backoff. Calls are skipped and reported as `rate_limited` in `meta.providers`. They are never rerouted around the limit.
 - **Local budgets are per process.** They are not persisted across restarts and not shared between replicas. Size them for your deployment.
-- **Turning providers off.** Any provider can be disabled with `*_ENABLED=false`. `serve` logs which providers are active and why the others are not.
-- **Keys stay out of output and logs.** Keys are never written to logs or API responses. Error messages are scrubbed, and the IPinfo token is sent as a header rather than a query parameter.
+- **Turning the provider off.** Set `IPAPI_ENABLED=false` to run with no external provider at all. `serve` logs which providers are active and why the others are not.
+- **Keys stay out of output and logs.** Keys are never written to logs or API responses, and error messages are scrubbed of them.
 - **Check the terms yourself.** You are responsible for complying with each provider's terms. Read them before deploying.
 
-**Adding a provider.** Implement `providers.Provider`: `Name()` and `Lookup(ctx, netip.Addr) (*providers.Info, error)`. Optionally implement `providers.Backoffer`. Use the shared `providers.Client` so you get retries and redaction. Then register the provider in `lookup.BuildProviders` and add its config block.
+**Adding a provider.** The provider layer is kept pluggable. Implement `providers.Provider`: `Name()` and `Lookup(ctx, netip.Addr) (*providers.Info, error)`. Optionally implement `providers.Backoffer`. Use the shared `providers.Client` so you get retries and redaction. Then register the provider in `lookup.BuildProviders` and add its config block.
 
 ## Docker deployment
 
@@ -399,7 +401,7 @@ internal/
   lookup/                   the shared engine: detector, engine, result model
   dns/                      miekg/dns resolver (+ net.Resolver fallback), records, PTR
   providers/                Provider interface, HTTP client (retry/backoff/redaction), limiter, merge manager
-    ipapi/ ipapiis/ ipinfo/ provider adapters
+    ipapi/                  ip-api.com adapter
   netsafe/                  SSRF policy and validating dialer
   tlscheck/                 TLS certificate inspection
   httpcheck/                HTTP/HTTPS probing with safe redirects

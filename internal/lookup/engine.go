@@ -23,8 +23,6 @@ import (
 	"github.com/rtlbd/routelookup/internal/netsafe"
 	"github.com/rtlbd/routelookup/internal/providers"
 	"github.com/rtlbd/routelookup/internal/providers/ipapi"
-	"github.com/rtlbd/routelookup/internal/providers/ipapiis"
-	"github.com/rtlbd/routelookup/internal/providers/ipinfo"
 	"github.com/rtlbd/routelookup/internal/tlscheck"
 	"github.com/rtlbd/routelookup/internal/version"
 )
@@ -183,16 +181,6 @@ func BuildProviders(cfg *config.Config, log *slog.Logger) ([]providers.Entry, []
 			pc = cfg.Providers.IPAPI
 			if pc.Enabled {
 				p, err = newOrNil(ipapi.New(client, ipapi.Options{APIKey: pc.APIKey.Value(), BaseURL: pc.BaseURL, Timeout: pc.Timeout.D(), CommercialUse: cfg.Providers.CommercialUse}))
-			}
-		case ipapiis.Name:
-			pc = cfg.Providers.IPAPIIS
-			if pc.Enabled {
-				p = ipapiis.New(client, ipapiis.Options{APIKey: pc.APIKey.Value(), BaseURL: pc.BaseURL, Timeout: pc.Timeout.D()})
-			}
-		case ipinfo.Name:
-			pc = cfg.Providers.IPInfo
-			if pc.Enabled {
-				p, err = newOrNil(ipinfo.New(client, ipinfo.Options{Token: pc.APIKey.Value(), BaseURL: pc.BaseURL, Timeout: pc.Timeout.D()}))
 			}
 		default:
 			return nil, nil, fmt.Errorf("unknown provider %q", name)
