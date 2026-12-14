@@ -1,0 +1,69 @@
+name: Live smoke test
+
+# Runs the real binary against the real internet (DNS, TLS, HTTP and
+# ip-api.com). Kept out of the normal CI so that ordinary pushes never
+# depend on outside services or spend ip-api requests.
+on:
+  workflow_dispatch:
+    inputs:
+      geo:
+        description: >-
+          IP intelligence check. auto: use the IPAPI_KEY secret if set, else off.
+          free: ip-api free endpoint (non-commercial use only). off: no provider.
+        type: choice
+        options: [auto, free, "off"]
+        default: auto
+  schedule:
+    - cron: "17 4 * * *"
+  push:
+    paths:
+      - scripts/smoke-live.sh
+      - .github/workflows/smoke-live.yml
+
+concurrency:
+  group: smoke-live
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - run: make build
+      - name: choose geo mode
+        id: mode
+        env:
+          INPUT_GEO: ${{ inputs.geo || 'auto' }}
+          HAS_KEY: ${{ secrets.IPAPI_KEY != '' }}
+        run: |
+          mode=$INPUT_GEO
+          if [ "$mode" = auto ]; then
+            if [ "$HAS_KEY" = true ]; then mode=key; else mode=off; fi
+          fi
+          echo "geo=$mode" >> "$GITHUB_OUTPUT"
+          echo "Geo mode: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - name: live smoke test
+        env:
+          SMOKE_GEO: ${{ steps.mode.outputs.geo }}
+          IPAPI_KEY: ${{ secrets.IPAPI_KEY }}
+        run: |
+          set -o pipefail
+          scripts/smoke-live.sh ./bin/routelookup | tee smoke.log
+      - name: summary
+        if: always()
+        run: |
+          if [ -f smoke.log ]; then
+            {
+              echo '```'
+              grep -E '^(==|  ok|  FAIL)' smoke.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

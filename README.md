@@ -436,6 +436,7 @@ result, err := engine.Lookup(ctx, "sg.google.com", &lookup.Options{DNS: true, Ge
 ```bash
 make check      # gofmt check, go vet, go test, go test -race
 make lint       # staticcheck
+make smoke-live # live smoke test against the real internet (see below)
 make build      # ./bin/routelookup with version ldflags
 make docker     # container image
 ```
@@ -458,6 +459,21 @@ The test suites cover:
 - every API endpoint, auth, rate limiting, CORS and body limits
 - output formats and CLI exit codes
 - an e2e suite that builds the binary and runs `serve`
+
+### Live smoke test
+
+`scripts/smoke-live.sh` runs the real binary against the real internet: DNS, TLS, HTTP and, when allowed, ip-api.com. It runs the main CLI commands (`lookup`, `batch`, exit codes) and starts `serve` to call every API endpoint with a random API key. It checks the structure of each response, not exact values, because live data changes. It also checks that a name resolving to `127.0.0.1` is reported but never connected to, and that no key appears in the logs.
+
+```bash
+make build
+SMOKE_GEO=off scripts/smoke-live.sh ./bin/routelookup                      # no ip-api requests
+SMOKE_GEO=key IPAPI_KEY=... scripts/smoke-live.sh ./bin/routelookup        # ip-api Pro
+SMOKE_GEO=free scripts/smoke-live.sh ./bin/routelookup                     # free endpoint, non-commercial only
+```
+
+`SMOKE_GEO` sets how IP intelligence is checked. `off` checks that the missing provider is reported and no data is invented. `key` and `free` check that ip-api returns geo/ASN/ISP data with `ipapi` as the source. A run sends at most a few requests to ip-api.
+
+On GitHub the **Live smoke test** workflow (`.github/workflows/smoke-live.yml`) runs daily, on demand (Actions → Live smoke test → Run workflow), and when the script or workflow changes. It is separate from CI, so ordinary pushes never depend on outside services. The geo mode is `auto` by default: it uses the `IPAPI_KEY` repository secret if one is set, and otherwise `off`. The free endpoint is used only when `free` is chosen by hand.
 
 ## Contributing
 
