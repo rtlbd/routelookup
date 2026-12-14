@@ -1,0 +1,12 @@
+/bin/
+/routelookup
+*.test
+*.out
+coverage.*
+.env
+.env.*
+!.env.example
+config.yaml
+/dist/
+.idea/
+.vscode/

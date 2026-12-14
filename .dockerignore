@@ -1,0 +1,8 @@
+.git
+bin
+dist
+*.test
+*.out
+.env
+.env.*
+config.yaml

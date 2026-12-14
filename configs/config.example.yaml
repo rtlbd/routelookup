@@ -1,0 +1,76 @@
+# RouteLookup example configuration.
+#
+# Precedence: built-in defaults < this file < environment variables < CLI flags.
+# Load with:  routelookup --config configs/config.example.yaml ...
+#        or:  ROUTELOOKUP_CONFIG=/path/to/config.yaml
+#
+# Never commit real API keys. Prefer environment variables for secrets:
+#   ROUTELOOKUP_API_KEY, IPAPI_KEY, IPAPIIS_KEY, IPINFO_TOKEN
+
+server:
+  host: 127.0.0.1          # ROUTELOOKUP_HOST. Non-loopback requires an API key or allow_public.
+  port: 8080               # ROUTELOOKUP_PORT
+  allow_public: false      # ROUTELOOKUP_ALLOW_PUBLIC
+  access: auto             # ROUTELOOKUP_ACCESS: auto (private if keys exist) | public | private
+  api_keys: []             # ROUTELOOKUP_API_KEY (comma-separated, >= 16 chars each)
+  rate_limit: 60           # ROUTELOOKUP_RATE_LIMIT: requests/minute per client (0 = off)
+  rate_burst: 20           # ROUTELOOKUP_RATE_BURST
+  trust_proxy: false       # ROUTELOOKUP_TRUST_PROXY: use X-Real-IP / X-Forwarded-For
+  cors_origins: []         # ROUTELOOKUP_CORS_ORIGINS, e.g. ["https://app.example.org"]
+  max_body_bytes: 65536    # ROUTELOOKUP_MAX_BODY_BYTES
+  max_batch: 50            # ROUTELOOKUP_MAX_BATCH
+  request_timeout: 60s     # ROUTELOOKUP_REQUEST_TIMEOUT
+  shutdown_timeout: 15s    # ROUTELOOKUP_SHUTDOWN_TIMEOUT
+
+lookup:
+  timeout: 20s             # LOOKUP_TIMEOUT
+  concurrency: 8           # LOOKUP_CONCURRENCY: bounded worker pool size
+  max_ips: 32              # LOOKUP_MAX_IPS: addresses enriched per hostname
+  dns: true                # DNS_ENABLED
+  geo: true                # GEO_ENABLED
+  asn: true                # ASN_ENABLED
+  reverse_dns: true        # RDNS_ENABLED
+  ssl: true                # SSL_ENABLED
+  http: true               # HTTP_ENABLED
+
+dns:
+  servers: []              # DNS_SERVERS, e.g. ["1.1.1.1", "8.8.8.8:53"]; empty = /etc/resolv.conf
+  timeout: 3s              # DNS_TIMEOUT (per query)
+
+ssl:
+  timeout: 8s              # SSL_TIMEOUT
+
+http:
+  timeout: 10s             # HTTP_TIMEOUT
+  max_redirects: 5         # HTTP_MAX_REDIRECTS
+
+providers:
+  strategy: merge          # PROVIDER_STRATEGY: merge | fallback
+  order: [ipapiis, ipapi, ipinfo]   # PROVIDER_ORDER
+  commercial_use: false    # ROUTELOOKUP_COMMERCIAL_USE: disables ip-api free tier
+  max_retries: 2           # PROVIDER_MAX_RETRIES (transient errors only; 429 is never retried)
+  ipapi:                   # ip-api.com — free tier is NON-COMMERCIAL ONLY, HTTP only, 45 req/min
+    enabled: true          # IPAPI_ENABLED
+    api_key: ""            # IPAPI_KEY (Pro key; switches to https://pro.ip-api.com)
+    timeout: 5s            # IPAPI_TIMEOUT
+    rate_limit: 45/1m      # IPAPI_RATE_LIMIT
+  ipapiis:                 # ipapi.is
+    enabled: true          # IPAPIIS_ENABLED
+    api_key: ""            # IPAPIIS_KEY
+    timeout: 5s            # IPAPIIS_TIMEOUT
+    rate_limit: 1000/24h   # IPAPIIS_RATE_LIMIT
+  ipinfo:                  # IPinfo Lite (requires a free token)
+    enabled: false         # IPINFO_ENABLED
+    api_key: ""            # IPINFO_TOKEN
+    timeout: 5s            # IPINFO_TIMEOUT
+    rate_limit: ""         # IPINFO_RATE_LIMIT
+
+cache:
+  enabled: true            # CACHE_ENABLED
+  ttl: 10m                 # CACHE_TTL
+  negative_ttl: 30s        # CACHE_NEGATIVE_TTL: failures / NXDOMAIN
+  max_entries: 10000       # CACHE_MAX_ENTRIES
+
+log:
+  level: info              # ROUTELOOKUP_LOG_LEVEL: debug | info | warn | error
+  format: json             # ROUTELOOKUP_LOG_FORMAT: json | text
