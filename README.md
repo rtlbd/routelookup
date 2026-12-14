@@ -343,6 +343,23 @@ How RouteLookup respects provider limits:
 
 ## Docker deployment
 
+**Published images.** Pushing a version tag (`git tag v1.2.3 && git push origin v1.2.3`) runs `.github/workflows/release.yml`. It runs the tests, then builds `linux/amd64` and `linux/arm64` images and publishes them to GitHub Container Registry with an SBOM and build provenance.
+
+| Tag pushed | Image tags |
+|---|---|
+| `v1.2.3` | `1.2.3`, `1.2`, `1`, `latest` |
+| `v0.4.1` | `0.4.1`, `0.4`, `latest` (no bare major tag for 0.x) |
+| `v1.3.0-rc.1` | `1.3.0-rc.1` only (pre-releases never move `latest`) |
+
+```bash
+docker pull ghcr.io/rtlbd/routelookup:latest
+docker run --rm ghcr.io/rtlbd/routelookup:latest 8.8.8.8 --json
+```
+
+An existing tag can be re-published from the Actions tab ("Release Docker image" → *Run workflow*).
+
+**Building locally:**
+
 ```bash
 docker build -t routelookup .
 docker run --rm -p 127.0.0.1:8080:8080 -e ROUTELOOKUP_ALLOW_PUBLIC=true routelookup

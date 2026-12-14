@@ -5,7 +5,9 @@
 ARG GO_IMAGE=golang:1.27-alpine
 
 # ---- build ----
-FROM ${GO_IMAGE} AS build
+# The builder runs on the build host's platform and cross-compiles for the
+# target, so multi-arch images need no emulation.
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 COPY go.mod go.sum ./
@@ -14,7 +16,9 @@ COPY . .
 ARG VERSION=dev
 ARG COMMIT=none
 ARG DATE=unknown
-RUN go build -ldflags="-s -w \
+ARG TARGETOS
+ARG TARGETARCH
+RUN GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -ldflags="-s -w \
       -X github.com/rtlbd/routelookup/internal/version.Version=${VERSION} \
       -X github.com/rtlbd/routelookup/internal/version.Commit=${COMMIT} \
       -X github.com/rtlbd/routelookup/internal/version.Date=${DATE}" \
