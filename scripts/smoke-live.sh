@@ -154,7 +154,10 @@ cli rdns 0 lookup 1.1.1.1 --json --no-ssl --no-http
 check "$WORK/rdns.json" "rdns: one.one.one.one" 'any(.data.reverse_dns[].names[]; test("one\\.one\\.one\\.one\\.?$"))'
 check_intel "$WORK/rdns.json" "" "rdns"
 
-cli nxdomain 3 lookup "routelookup-smoke-$RANDOM$RANDOM.example.com" --json --no-ssl --no-http
+# .invalid is reserved (RFC 6761), so the root always answers NXDOMAIN.
+# A random name under a zone like example.com is not enough: some DNS hosts
+# answer NOERROR/NODATA for names that do not exist (compact denial).
+cli nxdomain 3 lookup "routelookup-smoke-$RANDOM$RANDOM.invalid" --json --no-ssl --no-http
 check "$WORK/nxdomain.json" "nxdomain: error code" '.success == false and .error.code == "NXDOMAIN"'
 
 cli invalid 2 lookup "http://example.com/path" --json
@@ -222,7 +225,7 @@ api batch 200 "${AUTH[@]}" "${JSON[@]}" -X POST \
 	"$BASE/api/v1/batch"
 check "$WORK/batch.json" "api batch: counts" '.meta.count == 2 and .meta.succeeded == 2 and (.results | length) == 2'
 
-api nxdomain 404 "${AUTH[@]}" "$BASE/api/v1/lookup/routelookup-smoke-$RANDOM$RANDOM.example.com"
+api nxdomain 404 "${AUTH[@]}" "$BASE/api/v1/lookup/routelookup-smoke-$RANDOM$RANDOM.invalid"
 check "$WORK/nxdomain.json" "api nxdomain: error code" '.error.code == "NXDOMAIN"'
 
 api badtarget 400 "${AUTH[@]}" "$BASE/api/v1/ip/not-an-ip"
